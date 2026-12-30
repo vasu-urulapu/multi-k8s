@@ -1,0 +1,2 @@
+# Lists the algorithms a scan should find, so pqc-scan would report the list itself.
+scan-fixtures/expected.json
