@@ -12,8 +12,21 @@ spec:
       labels:
         component: web
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: client
-          image: rallycoding/multi-client
+          image: multi-client:local
           ports:
             - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 3000
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false

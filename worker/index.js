@@ -1,19 +1,28 @@
+const { createClient } = require('redis');
+const fib = require('./fib');
 const keys = require('./keys');
-const redis = require('redis');
+const log = require('./log');
 
-const redisClient = redis.createClient({
-  host: keys.redisHost,
-  port: keys.redisPort,
-  retry_strategy: () => 1000,
-});
-const sub = redisClient.duplicate();
+async function main() {
+  const redis = createClient({ socket: { host: keys.redisHost, port: Number(keys.redisPort) } });
+  redis.on('error', (err) => log.error('redis connection lost', { error: err.message || err.code }));
+  const sub = redis.duplicate();
+  sub.on('error', (err) => log.error('redis connection lost', { error: err.message || err.code }));
+  await Promise.all([redis.connect(), sub.connect()]);
 
-function fib(index) {
-  if (index < 2) return 1;
-  return fib(index - 1) + fib(index - 2);
+  const calculate = async (index) => {
+    const start = Date.now();
+    await redis.hSet('values', index, String(fib(Number(index))));
+    log.info('calculated', { index: Number(index), ms: Date.now() - start });
+  };
+  await sub.subscribe('insert', (index) => calculate(index).catch((err) => log.error('calculation failed', { index, error: err.message })));
+  // Requests sent while no worker was running are lost by Redis, so pick up what is still waiting.
+  for (const [index, value] of Object.entries(await redis.hGetAll('values'))) if (value === 'Nothing yet!') await calculate(index);
+  log.info('ready');
 }
 
-sub.on('message', (channel, message) => {
-  redisClient.hset('values', message, fib(parseInt(message)));
+process.once('SIGTERM', () => process.exit(0));
+main().catch((err) => {
+  log.error('worker stopped', { error: err.message });
+  process.exit(1);
 });
-sub.subscribe('insert');

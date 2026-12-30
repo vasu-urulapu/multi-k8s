@@ -4,6 +4,9 @@ metadata:
   name: postgres-deployment
 spec:
   replicas: 1
+  # Two copies must never use the same data folder.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       component: postgres
@@ -12,18 +15,20 @@ spec:
       labels:
         component: postgres
     spec:
+      automountServiceAccountToken: false
       volumes:
         - name: postgres-storage
           persistentVolumeClaim:
             claimName: database-persistent-volume-claim
       containers:
         - name: postgres
-          image:  postgres
+          # Keep the version: from 18 on, Postgres stores its data in a different folder.
+          image: postgres:17-alpine
           ports:
             - containerPort: 5432
           volumeMounts:
             - name: postgres-storage
-              mountPath:  /var/lib/postgresql/data
+              mountPath: /var/lib/postgresql/data
               subPath: postgres
           env:
             - name: POSTGRES_USER
@@ -33,3 +38,14 @@ spec:
                 secretKeyRef:
                   name: pgpassword
                   key: PGPASSWORD
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, postgres, -h, 127.0.0.1]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false

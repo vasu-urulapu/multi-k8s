@@ -1,71 +1,47 @@
-const keys = require("./keys");
+const { Pool } = require('pg');
+const { createClient } = require('redis');
+const createApp = require('./app');
+const keys = require('./keys');
+const log = require('./log');
 
-// Express App Setup
-const express = require("express");
-const bodyParser = require("body-parser");
-const cors = require("cors");
+async function main() {
+  const pg = new Pool({ user: keys.pgUser, host: keys.pgHost, database: keys.pgDatabase, password: keys.pgPassword, port: keys.pgPort });
+  pg.on('error', (err) => log.error('postgres connection lost', { error: err.message }));
 
-const app = express();
-app.use(cors());
-app.use(bodyParser.json());
+  const redis = createClient({ socket: { host: keys.redisHost, port: Number(keys.redisPort) } });
+  redis.on('error', (err) => log.error('redis connection lost', { error: err.message || err.code }));
 
-// Postgres Client Setup
-const { Pool } = require("pg");
-const pgClient = new Pool({
-  user: keys.pgUser,
-  host: keys.pgHost,
-  database: keys.pgDatabase,
-  password: keys.pgPassword,
-  port: keys.pgPort,
-});
+  // The databases may start after this does. Kubernetes sends no traffic until /healthz/ready answers.
+  const server = createApp({ pg, redis }).listen(5000, () => log.info('listening', { port: 5000 }));
+  process.once('SIGTERM', () => server.close(() => process.exit(0)));
 
-pgClient.on("connect", (client) => {
-  client
-    .query("CREATE TABLE IF NOT EXISTS values (number INT)")
-    .catch((err) => console.error(err));
-});
-
-// Redis Client Setup
-const redis = require("redis");
-const redisClient = redis.createClient({
-  host: keys.redisHost,
-  port: keys.redisPort,
-  retry_strategy: () => 1000,
-});
-const redisPublisher = redisClient.duplicate();
-
-// Express route handlers
-
-app.get("/", (req, res) => {
-  res.send("Hi");
-});
-
-app.get("/values/all", async (req, res) => {
-  const values = await pgClient.query("SELECT * from values");
-
-  res.send(values.rows);
-});
-
-app.get("/values/current", async (req, res) => {
-  redisClient.hgetall("values", (err, values) => {
-    res.send(values);
-  });
-});
-
-app.post("/values", async (req, res) => {
-  const index = req.body.index;
-
-  if (parseInt(index) > 40) {
-    return res.status(422).send("Index too high");
+  redis.connect().catch((err) => log.error('redis connect failed', { error: err.message }));
+  for (;;) {
+    try {
+      await createTable(pg);
+      break;
+    } catch (err) {
+      log.error('postgres not ready', { error: err.message || err.code });
+      await new Promise((r) => setTimeout(r, 2000));
+    }
   }
+  log.info('table ready');
+}
 
-  redisClient.hset("values", index, "Nothing yet!");
-  redisPublisher.publish("insert", index);
-  pgClient.query("INSERT INTO values(number) VALUES($1)", [index]);
+/** Several copies start together, and Postgres can fail when two create the same table at once: hence the lock. */
+async function createTable(pg) {
+  const client = await pg.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(1)');
+    await client.query('CREATE TABLE IF NOT EXISTS values (number INT)');
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
-  res.send({ working: true });
-});
-
-app.listen(5000, (err) => {
-  console.log("Listening");
-});
+main();

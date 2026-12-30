@@ -1,0 +1,14 @@
+{
+  "clean": [],
+  "crypto": [
+    { "file": "legacy.js", "line": 4, "algorithm": "MD5" },
+    { "file": "legacy.js", "line": 5, "algorithm": "RSA" },
+    { "file": "legacy.js", "line": 6, "algorithm": "ECDH" },
+    { "file": "legacy.py", "line": 8, "algorithm": "SHA-1" },
+    { "file": "legacy.py", "line": 12, "algorithm": "ECDSA" },
+    { "file": "legacy.py", "line": 16, "algorithm": "ECDSA" },
+    { "file": "legacy-nginx.conf", "line": 4, "algorithm": "TLS 1.0/1.1" },
+    { "file": "modern.js", "line": 4, "algorithm": "ML-KEM" },
+    { "file": "modern.js", "line": 5, "algorithm": "ML-DSA / SLH-DSA" }
+  ]
+}
