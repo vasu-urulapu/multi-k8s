@@ -1,6 +1,7 @@
-FROM node:16-alpine
-WORKDIR "/app"
-COPY ./package.json ./
-RUN npm install
+FROM node:24-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
 COPY . .
-CMD ["npm", "run", "start"]
+USER node
+CMD ["node", "index.js"]

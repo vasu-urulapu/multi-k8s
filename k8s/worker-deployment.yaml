@@ -4,19 +4,32 @@ metadata:
   name: worker-deployment
 spec:
   replicas: 1
-  selector: 
+  selector:
     matchLabels:
-      component:  worker
+      component: worker
   template:
     metadata:
       labels:
-        component:  worker
+        component: worker
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: worker
-          image: stephengrider/multi-worker
-          env: 
+          image: multi-worker:local
+          env:
             - name: REDIS_HOST
               value: redis-cluster-ip-service
             - name: REDIS_PORT
               value: '6379'
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1000
+            capabilities:
+              drop: [ALL]
